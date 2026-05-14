@@ -1,15 +1,22 @@
 import { useState, useEffect } from "react";
 import { ethers } from "ethers";
 import { CONTRACT_ABI_STRING } from "./contractABI";
+import "./App.css";
 
 function App() {
-
-  const [hash, setHash] = useState("");
-  const [result, setResult] = useState("");
+  const [addHash, setAddHash] = useState("");
+  const [addStudent, setAddStudent] = useState("");
+  const [addCourse, setAddCourse] = useState("");
+  const [verifyHash, setVerifyHash] = useState("");
+  
   const [contractAddress, setContractAddress] = useState("");
   const [isConnected, setIsConnected] = useState(false);
   const [loading, setLoading] = useState(false);
   const [account, setAccount] = useState("");
+  
+  const [addResult, setAddResult] = useState("");
+  const [verifyResult, setVerifyResult] = useState(null);
+  const [statusMessage, setStatusMessage] = useState("");
 
   useEffect(() => {
     loadContractAddress();
@@ -30,7 +37,6 @@ function App() {
   }
 
   async function initializeMetaMask() {
-    // Wait for MetaMask to be ready
     let attempts = 0;
     while (!window.ethereum && attempts < 10) {
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -39,7 +45,6 @@ function App() {
 
     if (window.ethereum) {
       try {
-        // Check if already connected
         const accounts = await window.ethereum.request({
           method: "eth_accounts",
         });
@@ -47,19 +52,15 @@ function App() {
         if (accounts.length > 0) {
           setAccount(accounts[0]);
           setIsConnected(true);
-          setResult(`✅ Connected: ${accounts[0].slice(0, 6)}...${accounts[0].slice(-4)}`);
         }
 
-        // Listen for account changes
         window.ethereum.on("accountsChanged", (accs) => {
           if (accs.length > 0) {
             setAccount(accs[0]);
             setIsConnected(true);
-            setResult(`✅ Connected: ${accs[0].slice(0, 6)}...${accs[0].slice(-4)}`);
           } else {
             setIsConnected(false);
             setAccount("");
-            setResult("");
           }
         });
 
@@ -72,21 +73,10 @@ function App() {
   async function connectWallet() {
     try {
       if (!window.ethereum) {
-        setResult("❌ MetaMask not found. Install it!");
+        setStatusMessage("❌ MetaMask not found. Install it!");
         return;
       }
 
-      // Check network first
-      try {
-        const chainId = await window.ethereum.request({
-          method: "eth_chainId",
-        });
-        console.log("Current chain:", chainId);
-      } catch (err) {
-        console.error("Chain check error:", err);
-      }
-
-      // Request connection with timeout
       const connectPromise = window.ethereum.request({
         method: "eth_requestAccounts",
       });
@@ -100,16 +90,16 @@ function App() {
       if (accounts && accounts.length > 0) {
         setAccount(accounts[0]);
         setIsConnected(true);
-        setResult(`✅ Connected: ${accounts[0].slice(0, 6)}...${accounts[0].slice(-4)}`);
+        setStatusMessage("");
       }
     } catch (error) {
       console.error("Connect error:", error);
       if (error.code === 4001) {
-        setResult("❌ Connection rejected");
+        setStatusMessage("❌ Connection rejected");
       } else if (error.message === "Connection timeout") {
-        setResult("❌ Connection timeout. Try again.");
+        setStatusMessage("❌ Connection timeout. Try again.");
       } else {
-        setResult(`❌ ${error.message}`);
+        setStatusMessage(`❌ ${error.message}`);
       }
     }
   }
@@ -131,34 +121,45 @@ function App() {
   async function addCertificate() {
     try {
       if (!contractAddress) {
-        setResult("❌ Contract not deployed");
+        setAddResult("❌ Contract not deployed");
         return;
       }
 
-      if (!hash.trim()) {
-        alert("Enter a hash");
+      if (!addHash.trim()) {
+        setStatusMessage("⚠️ Please enter certificate hash");
         return;
       }
 
       if (!isConnected) {
-        alert("Connect wallet first");
+        setStatusMessage("⚠️ Connect wallet first");
         return;
       }
 
       setLoading(true);
-      setResult("⏳ Sending...");
+      setStatusMessage("⏳ Sending transaction...");
 
       const contract = await getContract();
-      const tx = await contract.addCertificate(hash);
+      const tx = await contract.addCertificate(addHash);
       
-      setResult("⏳ Confirming...");
+      setStatusMessage("⏳ Confirming...");
       await tx.wait();
       
-      setResult(`✅ Added: ${hash}`);
-      setHash("");
+      // Store certificate metadata in localStorage
+      const certificates = JSON.parse(localStorage.getItem("certificates")) || {};
+      certificates[addHash] = {
+        studentName: addStudent || "Certificate Holder",
+        course: addCourse || "Course",
+        timestamp: new Date().toISOString(),
+      };
+      localStorage.setItem("certificates", JSON.stringify(certificates));
+      
+      setAddResult("✅ Certificate Added Successfully!");
+      setAddHash("");
+      setAddStudent("");
+      setAddCourse("");
     } catch (error) {
       console.error("Add error:", error);
-      setResult(`❌ ${error.message}`);
+      setAddResult(`❌ ${error.message}`);
     } finally {
       setLoading(false);
     }
@@ -167,115 +168,229 @@ function App() {
   async function verifyCertificate() {
     try {
       if (!contractAddress) {
-        setResult("❌ Contract not deployed");
+        setStatusMessage("❌ Contract not deployed");
         return;
       }
 
-      if (!hash.trim()) {
-        alert("Enter a hash");
+      if (!verifyHash.trim()) {
+        setStatusMessage("⚠️ Please enter certificate hash");
         return;
       }
 
       setLoading(true);
-      setResult("⏳ Checking...");
+      setStatusMessage("⏳ Verifying...");
 
       const contract = await getContract();
-      const exists = await contract.verifyCertificate(hash);
+      const exists = await contract.verifyCertificate(verifyHash);
 
-      setResult(exists ? `✅ VALID` : `❌ NOT FOUND`);
+      if (exists) {
+        // Retrieve certificate metadata from localStorage
+        const certificates = JSON.parse(localStorage.getItem("certificates")) || {};
+        const certData = certificates[verifyHash];
+        
+        setVerifyResult({
+          valid: true,
+          hash: verifyHash,
+          studentName: certData?.studentName || "Certificate Holder",
+          course: certData?.course || "Course",
+          timestamp: certData?.timestamp ? new Date(certData.timestamp).toLocaleString() : new Date().toLocaleString(),
+        });
+      } else {
+        setVerifyResult({
+          valid: false,
+          hash: verifyHash,
+        });
+      }
+      setStatusMessage("");
     } catch (error) {
       console.error("Verify error:", error);
-      setResult(`❌ ${error.message}`);
+      setStatusMessage(`❌ ${error.message}`);
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div style={{ textAlign: "center", marginTop: "50px", fontFamily: "Arial" }}>
-      <h1 style={{ color: "#2c3e50" }}>🔗 Certificate Verification</h1>
-      <p style={{ color: "#7f8c8d" }}>Powered by Solidity & Hardhat</p>
+    <div className="app-container">
+      <div className="header">
+        <div className="logo-badge">🔐</div>
+        <h1 className="title">Certificate Verification DApp</h1>
+        <p className="subtitle">Blockchain-based Certificate Verification System</p>
+        <div className="underline"></div>
+      </div>
 
-      {contractAddress && (
-        <p style={{ color: "#27ae60", fontSize: "12px" }}>
-          ✅ {contractAddress.slice(0, 8)}...
-        </p>
+      <div className="features-grid">
+        <div className="feature-card">
+          <div className="feature-icon">🔒</div>
+          <h3 className="feature-title">Secure</h3>
+          <p className="feature-desc">Powered by Blockchain</p>
+        </div>
+        <div className="feature-card">
+          <div className="feature-icon">✓</div>
+          <h3 className="feature-title">Tamper Proof</h3>
+          <p className="feature-desc">Immutable & Transparent</p>
+        </div>
+        <div className="feature-card">
+          <div className="feature-icon">✔</div>
+          <h3 className="feature-title">Verifiable</h3>
+          <p className="feature-desc">Anyone can Verify</p>
+        </div>
+      </div>
+
+      <div className="connect-wallet-section">
+        <button
+          onClick={connectWallet}
+          disabled={loading}
+          className={`connect-btn ${isConnected ? "connected" : ""}`}
+        >
+          {isConnected ? "✅ Connected" : "🔌 Connect Wallet"}
+        </button>
+      </div>
+
+      {isConnected && account && (
+        <div className="address-display">
+          Connected: <strong>{account.slice(0, 6)}...{account.slice(-4)}</strong>
+        </div>
       )}
 
-      <button
-        onClick={connectWallet}
-        disabled={loading}
-        style={{
-          padding: "12px 24px",
-          marginBottom: "30px",
-          backgroundColor: isConnected ? "#27ae60" : "#3498db",
-          color: "white",
-          border: "none",
-          borderRadius: "5px",
-          cursor: "pointer",
-          fontWeight: "bold",
-          opacity: loading ? 0.6 : 1,
-        }}
-      >
-        {isConnected ? "✅ Connected" : "Connect Wallet"}
-      </button>
+      {statusMessage && (
+        <div className={`status-message ${statusMessage.includes("⏳") ? "status-loading" : statusMessage.includes("❌") ? "status-error" : "status-success"}`}>
+          {statusMessage}
+        </div>
+      )}
 
-      <br />
+      <div className="main-content">
+        {/* Add Certificate Card */}
+        <div className="card">
+          <div className="card-title">
+            <span className="card-title-icon">📝</span>
+            Add Certificate
+          </div>
 
-      <input
-        type="text"
-        placeholder="Enter hash"
-        value={hash}
-        onChange={(e) => setHash(e.target.value)}
-        disabled={loading}
-        style={{
-          padding: "12px",
-          width: "350px",
-          marginTop: "20px",
-          border: "2px solid #bdc3c7",
-          borderRadius: "5px",
-        }}
-      />
+          <div className="info-box">
+            <span>ℹ️</span>
+            <span>Only contract owner can add new certificates.</span>
+          </div>
 
-      <br />
-      <br />
+          <div className="form-group">
+            <label className="form-label">Certificate Hash</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Enter certificate hash (e.g., abc123...)"
+              value={addHash}
+              onChange={(e) => setAddHash(e.target.value)}
+              disabled={loading || !isConnected}
+            />
+          </div>
 
-      <button
-        onClick={verifyCertificate}
-        disabled={loading}
-        style={{
-          padding: "12px 24px",
-          marginRight: "10px",
-          backgroundColor: "#3498db",
-          color: "white",
-          border: "none",
-          borderRadius: "5px",
-          cursor: "pointer",
-          fontWeight: "bold",
-        }}
-      >
-        🔍 Verify
-      </button>
+          <div className="form-group">
+            <label className="form-label">Student Name</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Enter student name"
+              value={addStudent}
+              onChange={(e) => setAddStudent(e.target.value)}
+              disabled={loading || !isConnected}
+            />
+          </div>
 
-      <button
-        onClick={addCertificate}
-        disabled={loading}
-        style={{
-          padding: "12px 24px",
-          backgroundColor: "#27ae60",
-          color: "white",
-          border: "none",
-          borderRadius: "5px",
-          cursor: "pointer",
-          fontWeight: "bold",
-        }}
-      >
-        ➕ Add
-      </button>
+          <div className="form-group">
+            <label className="form-label">Course Name</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Enter course name"
+              value={addCourse}
+              onChange={(e) => setAddCourse(e.target.value)}
+              disabled={loading || !isConnected}
+            />
+          </div>
 
-      <h3 style={{ marginTop: "40px", color: "#2c3e50", minHeight: "40px" }}>
-        {result}
-      </h3>
+          <button
+            onClick={addCertificate}
+            disabled={loading || !isConnected}
+            className="btn btn-success"
+          >
+            ➕ Add Certificate
+          </button>
+
+          {addResult && (
+            <div className={`status-message ${addResult.includes("✅") ? "status-success" : "status-error"}`} style={{ marginTop: "15px" }}>
+              {addResult}
+            </div>
+          )}
+        </div>
+
+        {/* Verify Certificate Card */}
+        <div className="card">
+          <div className="card-title">
+            <span className="card-title-icon">🔍</span>
+            Verify Certificate
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Certificate Hash</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="abc123"
+              value={verifyHash}
+              onChange={(e) => setVerifyHash(e.target.value)}
+              disabled={loading}
+            />
+          </div>
+
+          <button
+            onClick={verifyCertificate}
+            disabled={loading}
+            className="btn btn-primary"
+          >
+            ✓ Verify Certificate
+          </button>
+
+          {verifyResult && (
+            <div className={`result-section show ${verifyResult.valid ? "" : "error"}`}>
+              <div className="result-title">
+                <span>{verifyResult.valid ? "✓" : "✗"}</span>
+                Verification Result
+              </div>
+              <div className="result-content">
+                {verifyResult.valid ? (
+                  <>
+                    <div style={{ fontSize: "16px", fontWeight: "600", color: "#10b981", marginBottom: "12px" }}>
+                      ✅ VALID CERTIFICATE
+                    </div>
+                    <div className="result-item">
+                      <span className="result-label">Student Name</span>
+                      <span className="result-value">{verifyResult.studentName}</span>
+                    </div>
+                    <div className="result-item">
+                      <span className="result-label">Course</span>
+                      <span className="result-value">{verifyResult.course}</span>
+                    </div>
+                    <div className="result-item">
+                      <span className="result-label">Verified on</span>
+                      <span className="result-value">{verifyResult.timestamp}</span>
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ fontSize: "14px", color: "#ef4444" }}>
+                    ❌ Certificate not found in the system
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {contractAddress && (
+        <div style={{ textAlign: "center", marginTop: "30px", fontSize: "12px", color: "#a0a0a0" }}>
+          <strong>Contract Address:</strong> {contractAddress.slice(0, 10)}...{contractAddress.slice(-8)}
+        </div>
+      )}
     </div>
   );
 }

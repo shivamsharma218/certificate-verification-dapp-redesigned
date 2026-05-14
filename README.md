@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # 🔗 Certificate Verification DApp
 
 A beginner-friendly blockchain application built with **Solidity**, **Hardhat**, **React**, and **ethers.js v6**.
@@ -131,3 +132,6 @@ cd frontend && npm run dev
 ---
 
 **Happy blockchain building! 🚀**
+=======
+# certificate-verification-dapp
+>>>>>>> 9ccdfbf9104462058c6130ab3cf8fc951541a23d
